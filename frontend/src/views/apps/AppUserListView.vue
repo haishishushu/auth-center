@@ -5,6 +5,7 @@ import { ElMessageBox } from "element-plus";
 import type { FormInstance, FormRules, UploadFile } from "element-plus";
 import { notify } from "../../utils/notify";
 import { createDeleteConfirmMessage, deleteConfirmOptions } from "../../utils/delete-confirm";
+import { confirmBatchDelete } from "../../utils/batch-delete";
 import {
   Plus,
   Refresh,
@@ -47,6 +48,8 @@ const selectedUser = ref<User | null>(null);
 const editingUser = ref<User | null>(null);
 const avatarPreviewUser = ref<User | null>(null);
 const records = ref<User[]>([]);
+const selectedUsers = ref<User[]>([]);
+const batchDeleting = ref(false);
 const roles = ref<Role[]>([]);
 const selectedRoleIds = ref<string[]>([]);
 const total = ref(0);
@@ -178,6 +181,7 @@ async function load() {
     const page = await listApplicationUsers(requestedAppId, query);
     if (!loadGuard.isCurrent(ticket)) return;
     records.value = page.records;
+    selectedUsers.value = [];
     total.value = page.total;
     void hydratePageAvatars(requestedAppId, ticket, page.records);
   } finally {
@@ -295,6 +299,42 @@ async function saveRoles() {
   }
 }
 
+function handleUserSelectionChange(selection: User[]) {
+  selectedUsers.value = selection;
+}
+
+function isUserSelected(user: User) {
+  return selectedUsers.value.some((item) => item.id === user.id);
+}
+
+function toggleMobileUserSelection(user: User, checked: boolean) {
+  selectedUsers.value = checked
+    ? [...selectedUsers.value.filter((item) => item.id !== user.id), user]
+    : selectedUsers.value.filter((item) => item.id !== user.id);
+}
+
+async function removeSelectedUsers() {
+  if (!selectedUsers.value.length || batchDeleting.value) return;
+  const targets = [...selectedUsers.value];
+  batchDeleting.value = true;
+  try {
+    const result = await confirmBatchDelete({
+      items: targets,
+      title: "批量删除用户",
+      detail: `确认删除已选择的 ${targets.length} 个用户？`,
+      impact: "删除成功的用户，其登录会话将立即失效。",
+      remove: (user) => deleteApplicationUser(appId.value, user.id),
+    });
+    if (!result) return;
+    await load();
+    if (!result.failureCount) notify.success(`已删除 ${result.successCount} 个用户`);
+    else if (result.successCount) notify.warning(`已删除 ${result.successCount} 个用户，${result.failureCount} 个删除失败`);
+    else notify.error("所选用户均删除失败，请稍后重试");
+  } finally {
+    batchDeleting.value = false;
+  }
+}
+
 async function removeUser(user: User) {
   try {
     await ElMessageBox.confirm(
@@ -338,9 +378,17 @@ watch(appId, () => {
         <h2>用户</h2>
         <p>管理当前应用的成员账号与角色授权</p>
       </div>
-      <el-button type="primary" :icon="Plus" @click="createDrawerOpen = true"
-        >新建用户</el-button
-      >
+      <div class="page-actions">
+        <el-button
+          type="danger"
+          plain
+          :icon="Delete"
+          :disabled="!selectedUsers.length"
+          :loading="batchDeleting"
+          @click="removeSelectedUsers"
+        >批量删除<span v-if="selectedUsers.length">（{{ selectedUsers.length }}）</span></el-button>
+        <el-button type="primary" :icon="Plus" @click="createDrawerOpen = true">新建用户</el-button>
+      </div>
     </div>
     <div class="content">
       <section class="filter page-section">
@@ -370,7 +418,8 @@ watch(appId, () => {
         >
       </section>
       <section class="page-section desktop-table">
-        <el-table v-loading="loading" :data="records">
+        <el-table v-loading="loading" :data="records" row-key="id" @selection-change="handleUserSelectionChange">
+          <el-table-column type="selection" width="48" fixed="left" />
           <el-table-column label="头像" width="92" align="center"
             ><template #default="{ row }"
               ><button class="avatar-preview-trigger" type="button" :aria-label="`查看 ${row.username} 的头像`" @click="previewAvatar(row)">
@@ -428,7 +477,14 @@ watch(appId, () => {
               </button>
               <div><strong>{{ row.username }}</strong><p>{{ row.displayName }}</p></div>
             </div>
-            <StatusTag :status="row.status" />
+            <div class="record-status">
+              <el-checkbox
+                :model-value="isUserSelected(row)"
+                :aria-label="`选择用户 ${row.username}`"
+                @change="toggleMobileUserSelection(row, Boolean($event))"
+              />
+              <StatusTag :status="row.status" />
+            </div>
           </div>
           <div class="record-meta"><span>{{ row.appName }} · {{ maskEmail(row.email) }} · {{ genderLabel(row.gender) }}</span><span>更新于 {{ row.updatedAt }}</span></div>
           <div class="record-actions"><el-button link type="primary" :icon="View" @click="showDetail(row)">查看</el-button><el-button link type="warning" :icon="Edit" @click="openEdit(row)">编辑</el-button><el-button link type="danger" :icon="Delete" @click="removeUser(row)">删除</el-button></div>
@@ -597,6 +653,16 @@ watch(appId, () => {
   margin-top: 3px;
   color: var(--text-secondary);
   font-size: 12px;
+}
+.page-actions,
+.record-status {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.page-actions {
+  flex-wrap: wrap;
+  justify-content: flex-end;
 }
 .content {
   padding: 24px;

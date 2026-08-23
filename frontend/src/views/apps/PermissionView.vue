@@ -5,6 +5,7 @@ import { Plus, CopyDocument, Delete, Edit, Refresh, Search, View } from "@elemen
 import { ElMessageBox } from "element-plus";
 import { notify } from "../../utils/notify";
 import { createDeleteConfirmMessage, deleteConfirmOptions } from "../../utils/delete-confirm";
+import { confirmBatchDelete } from "../../utils/batch-delete";
 import { copyText } from "../../utils/clipboard";
 import { createPermission, deletePermission, getPermission, listPermissions, updatePermission } from "../../api/admin";
 import type { Permission } from "../../types/models";
@@ -13,6 +14,8 @@ import { createLatestRequestGuard } from "../../utils/latest-request";
 const route = useRoute();
 const appId = computed(() => String(route.params.appId));
 const rows = ref<Permission[]>([]);
+const selectedPermissions = ref<Permission[]>([]);
+const batchDeleting = ref(false);
 const total = ref(0);
 const query = reactive({
   permissionName: "",
@@ -37,6 +40,7 @@ async function load() {
     const page = await listPermissions(requestedAppId, query);
     if (!loadGuard.isCurrent(ticket)) return;
     rows.value = page.records;
+    selectedPermissions.value = [];
     total.value = page.total;
   } catch (reason) {
     if (loadGuard.isCurrent(ticket)) notify.apiError(reason, "加载权限列表失败");
@@ -107,6 +111,32 @@ async function save() {
     saving.value = false;
   }
 }
+function handlePermissionSelectionChange(selection: Permission[]) {
+  selectedPermissions.value = selection;
+}
+
+async function removeSelectedPermissions() {
+  if (!selectedPermissions.value.length || batchDeleting.value) return;
+  const targets = [...selectedPermissions.value];
+  batchDeleting.value = true;
+  try {
+    const result = await confirmBatchDelete({
+      items: targets,
+      title: "批量删除权限",
+      detail: `确认删除已选择的 ${targets.length} 个权限？`,
+      impact: "仍被角色引用或由权限目录托管的权限可能删除失败。",
+      remove: (permission) => deletePermission(appId.value, permission.id),
+    });
+    if (!result) return;
+    await load();
+    if (!result.failureCount) notify.success(`已删除 ${result.successCount} 个权限`);
+    else if (result.successCount) notify.warning(`已删除 ${result.successCount} 个权限，${result.failureCount} 个删除失败`);
+    else notify.error("所选权限均删除失败，请先解除角色关联");
+  } finally {
+    batchDeleting.value = false;
+  }
+}
+
 async function remove(row: Permission) {
   try {
     await ElMessageBox.confirm(
@@ -145,9 +175,12 @@ watch(appId, () => {
         <h2>权限</h2>
         <p>维护应用内可授权的最小能力单元</p>
       </div>
-      <el-button type="primary" :icon="Plus" @click="openCreate"
-        >新建权限</el-button
-      >
+      <div class="page-actions">
+        <el-button type="danger" plain :icon="Delete" :disabled="!selectedPermissions.length" :loading="batchDeleting" @click="removeSelectedPermissions">
+          批量删除<span v-if="selectedPermissions.length">（{{ selectedPermissions.length }}）</span>
+        </el-button>
+        <el-button type="primary" :icon="Plus" @click="openCreate">新建权限</el-button>
+      </div>
     </div>
     <div class="content">
       <section class="filter page-section">
@@ -160,8 +193,8 @@ watch(appId, () => {
         <el-button type="primary" :icon="Search" @click="search">查询</el-button>
       </section>
       <section class="page-section">
-        <el-table v-loading="loading" :data="rows"
-          ><el-table-column
+        <el-table v-loading="loading" :data="rows" row-key="id" @selection-change="handlePermissionSelectionChange"
+          ><el-table-column type="selection" width="48" fixed="left" /><el-table-column
             prop="name"
             label="权限名称"
             min-width="150"
@@ -265,6 +298,12 @@ watch(appId, () => {
   margin-top: 3px;
   color: var(--text-secondary);
   font-size: 12px;
+}
+.page-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 10px;
 }
 .content {
   padding: 24px;

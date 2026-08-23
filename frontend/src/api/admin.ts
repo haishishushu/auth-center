@@ -1,6 +1,6 @@
 import { http } from './client'
 import type { PageData } from '../types/api'
-import type { ApiKeyRecord, Application, AuditLog, DashboardSummary, Permission, PermissionSyncState, Role, User } from '../types/models'
+import type { ApiKeyRecord, Application, AuditLog, AuditLoggingSettings, DashboardSummary, Permission, PermissionSyncState, Role, User } from '../types/models'
 
 type BackendPage<T> = { items?: T[]; records?: T[]; page: number; pageSize?: number; size?: number; total: number }
 type BackendUser = Omit<User, 'id' | 'appId' | 'appName' | 'avatarBase64' | 'email' | 'status' | 'createdAt' | 'updatedAt' | 'roleIds'> & { id: string | number; appId: string | number; appName?: string; avatarBase64?: string | null; email?: string | null; status: string | number; createTime?: string; createdAt?: string; updateTime?: string; updatedAt?: string }
@@ -127,6 +127,8 @@ export async function listAuditLogs(params: Record<string, unknown> = {}) {
   return toPageData(page, toAuditLog)
 }
 export async function getAuditLog(id: string) { return toAuditLog((await http.get<BackendAuditLog>(`/admin/audit-logs/${id}`)).data) }
+export async function getAuditLoggingSettings() { return (await http.get<AuditLoggingSettings>(`/admin/audit-logs/settings`)).data }
+export async function updateAuditLoggingSettings(enabled: boolean) { return (await http.put<AuditLoggingSettings>(`/admin/audit-logs/settings`, { enabled })).data }
 export async function getDashboardSummary(params: { fromTime: string; toTime: string; bucket: 'HOUR' | 'DAY'; timezoneOffsetMinutes: number }) {
   return (await http.get<DashboardSummary>('/admin/dashboard/summary', { params })).data
 }

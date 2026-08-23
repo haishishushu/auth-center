@@ -40,6 +40,7 @@ public class AuditEventRecorder {
 
     private final SysAuditOutboxMapper outboxMapper;
     private final ObjectMapper objectMapper;
+    private final AuditLoggingSettingsService auditLoggingSettingsService;
 
     /**
      * 记录成功事件（省略错误码）。
@@ -71,6 +72,9 @@ public class AuditEventRecorder {
     public void record(AuditEventType eventType, Long appId, AuditTargetType targetType, String targetId,
                        AuditResult result, Integer errorCode,
                        Map<String, Object> before, Map<String, Object> after) {
+        if (!auditLoggingSettingsService.isEnabled()) {
+            return;
+        }
         SysAuditOutbox outbox = new SysAuditOutbox();
         outbox.setEventId(UuidCodec.randomBytes());
         outbox.setEventType(eventType);

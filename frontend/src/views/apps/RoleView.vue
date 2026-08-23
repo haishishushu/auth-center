@@ -6,6 +6,7 @@ import { ElMessageBox } from "element-plus";
 import type { FormInstance, FormRules } from "element-plus";
 import { notify } from "../../utils/notify";
 import { createDeleteConfirmMessage, deleteConfirmOptions } from "../../utils/delete-confirm";
+import { confirmBatchDelete } from "../../utils/batch-delete";
 import { createRole, deleteRole, getRole, getRolePermissions, listPermissions, listRoles, setRolePermissions, updateRole } from "../../api/admin";
 import type { Permission, Role } from "../../types/models";
 import AppContextHeader from "../../components/AppContextHeader.vue";
@@ -13,6 +14,8 @@ import { createLatestRequestGuard } from "../../utils/latest-request";
 const route = useRoute();
 const appId = computed(() => String(route.params.appId));
 const rows = ref<Role[]>([]);
+const selectedRoles = ref<Role[]>([]);
+const batchDeleting = ref(false);
 const total = ref(0);
 const query = reactive({ roleName: "", roleCode: "", description: "", page: 1, size: 10 });
 const permissions = ref<Permission[]>([]);
@@ -78,6 +81,7 @@ async function load() {
     ]);
     if (!loadGuard.isCurrent(ticket)) return;
     rows.value = page.records;
+    selectedRoles.value = [];
     total.value = page.total;
     permissions.value = permissionPage.records;
   } catch (reason) {
@@ -151,6 +155,32 @@ async function saveRole() {
     saving.value = false;
   }
 }
+function handleRoleSelectionChange(selection: Role[]) {
+  selectedRoles.value = selection;
+}
+
+async function removeSelectedRoles() {
+  if (!selectedRoles.value.length || batchDeleting.value) return;
+  const targets = [...selectedRoles.value];
+  batchDeleting.value = true;
+  try {
+    const result = await confirmBatchDelete({
+      items: targets,
+      title: "批量删除角色",
+      detail: `确认删除已选择的 ${targets.length} 个角色？`,
+      impact: "仍关联用户或权限的角色会删除失败，请先解除关联。",
+      remove: (role) => deleteRole(appId.value, role.id),
+    });
+    if (!result) return;
+    await load();
+    if (!result.failureCount) notify.success(`已删除 ${result.successCount} 个角色`);
+    else if (result.successCount) notify.warning(`已删除 ${result.successCount} 个角色，${result.failureCount} 个删除失败`);
+    else notify.error("所选角色均删除失败，请先解除用户和权限关联");
+  } finally {
+    batchDeleting.value = false;
+  }
+}
+
 async function remove(row: Role) {
   try {
     await ElMessageBox.confirm(
@@ -208,9 +238,12 @@ watch(appId, () => {
         <h2>角色</h2>
         <p>组合权限并分配给应用用户</p>
       </div>
-      <el-button type="primary" :icon="Plus" @click="openCreate"
-        >新建角色</el-button
-      >
+      <div class="page-actions">
+        <el-button type="danger" plain :icon="Delete" :disabled="!selectedRoles.length" :loading="batchDeleting" @click="removeSelectedRoles">
+          批量删除<span v-if="selectedRoles.length">（{{ selectedRoles.length }}）</span>
+        </el-button>
+        <el-button type="primary" :icon="Plus" @click="openCreate">新建角色</el-button>
+      </div>
     </div>
     <div class="content">
       <section class="filter page-section">
@@ -222,8 +255,8 @@ watch(appId, () => {
         <el-button type="primary" :icon="Search" @click="search">查询</el-button>
       </section>
       <section class="page-section">
-        <el-table v-loading="loading" :data="rows"
-          ><el-table-column
+        <el-table v-loading="loading" :data="rows" row-key="id" @selection-change="handleRoleSelectionChange"
+          ><el-table-column type="selection" width="48" fixed="left" /><el-table-column
             prop="name"
             label="角色名称"
             min-width="150" /><el-table-column label="角色编码" min-width="170"
@@ -371,6 +404,12 @@ watch(appId, () => {
   margin-top: 3px;
   color: var(--text-secondary);
   font-size: 12px;
+}
+.page-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 10px;
 }
 .content {
   padding: 24px;

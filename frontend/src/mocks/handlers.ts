@@ -39,6 +39,7 @@ let signedIn = false
 let sessionAvatarBase64 = ''
 let sessionDisplayName = '系统管理员'
 let sessionGender: 0 | 1 | 2 = 0
+let auditLoggingEnabled = true
 
 export const handlers = [
   http.get('*/api/bff/session/csrf', () => ok({ token: 'mock-csrf-token' })),
@@ -209,6 +210,13 @@ export const handlers = [
       && (!expectedResult || item.result === expectedResult)
       && (!requestIp || item.requestIp === requestIp)
       && (!requestMethod || item.method === requestMethod)), url))
+  }),
+  http.get('*/api/admin/audit-logs/settings', () => ok({ enabled: auditLoggingEnabled })),
+  http.put('*/api/admin/audit-logs/settings', async ({ request }) => {
+    const payload = await request.json() as { enabled?: unknown }
+    if (typeof payload.enabled !== 'boolean') return error(40001, '审计日志开关不能为空')
+    auditLoggingEnabled = payload.enabled
+    return ok({ enabled: auditLoggingEnabled })
   }),
   http.get('*/api/admin/audit-logs/:id', ({ params }) => {
     const item = auditLogs.find((log) => log.id === params.id)

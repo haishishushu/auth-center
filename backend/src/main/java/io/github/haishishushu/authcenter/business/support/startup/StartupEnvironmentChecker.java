@@ -11,6 +11,8 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
+import org.springframework.boot.ansi.AnsiColor;
+import org.springframework.boot.ansi.AnsiOutput;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
@@ -64,8 +66,7 @@ public class StartupEnvironmentChecker implements ApplicationRunner {
                 throw new IllegalStateException("连接已建立，但 MySQL 有效性校验未通过");
             }
             address = simplifyJdbcUrl(connection.getMetaData().getURL());
-            log.info("启动环境检测 | 组件=MySQL 状态=通过 地址={} 耗时={}ms",
-                    address, elapsedMillis(start));
+            logStartupCheckPassed("MySQL", address, elapsedMillis(start));
         } catch (SQLException | RuntimeException exception) {
             log.error("启动环境检测 | 组件=MySQL 状态=失败 地址={} 建议=请确认 Docker Desktop 中 auth-center-mysql 已启动，"
                             + "并且 3307 端口未被其他 MySQL 占用 原因={}",
@@ -83,14 +84,21 @@ public class StartupEnvironmentChecker implements ApplicationRunner {
             if (!"PONG".equalsIgnoreCase(pong)) {
                 throw new IllegalStateException("Redis PING 响应异常：" + pong);
             }
-            log.info("启动环境检测 | 组件=Redis 状态=通过 地址={} 耗时={}ms",
-                    address, elapsedMillis(start));
+            logStartupCheckPassed("Redis", address, elapsedMillis(start));
         } catch (RuntimeException exception) {
             log.error("启动环境检测 | 组件=Redis 状态=失败 地址={} 建议=请确认 Docker Desktop 中 auth-center-redis 已启动，"
                             + "并且 6379 端口未被其他 Redis 占用 原因={}",
                     address, safeMessage(exception));
             throw new IllegalStateException("启动环境检测失败：Redis 无法连接", exception);
         }
+    }
+
+    /** 在控制台中以绿色突出显示通过的启动依赖检测结果。 */
+    private static void logStartupCheckPassed(String component, String address, long elapsedMillis) {
+        String message = "启动环境检测 | 组件=" + component
+                + " 状态=通过 地址=" + address
+                + " 耗时=" + elapsedMillis + "ms";
+        log.info("{}", AnsiOutput.toString(AnsiColor.BRIGHT_GREEN, message, AnsiColor.DEFAULT));
     }
 
     private String redisAddress() {

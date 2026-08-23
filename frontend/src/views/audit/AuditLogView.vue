@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue'
-import { CopyDocument, RefreshLeft, Search } from '@element-plus/icons-vue'
+import { CopyDocument, RefreshLeft, Search, SwitchButton } from '@element-plus/icons-vue'
 import { notify } from '../../utils/notify'
 import { copyText } from '../../utils/clipboard'
-import { listApplications, listAuditLogs } from '../../api/admin'
+import { getAuditLoggingSettings, listApplications, listAuditLogs, updateAuditLoggingSettings } from '../../api/admin'
 import type { Application, AuditLog } from '../../types/models'
 import StatusTag from '../../components/StatusTag.vue'
 
@@ -26,6 +26,8 @@ const apps = ref<Application[]>([])
 const rows = ref<AuditLog[]>([])
 const total = ref(0)
 const detail = ref<AuditLog | null>(null)
+const auditLoggingEnabled = ref(true)
+const auditLoggingPending = ref(false)
 const query = reactive({
   date: [] as string[], eventId: '', traceId: '', appId: '', eventType: undefined as number | undefined,
   actorType: undefined as number | undefined, targetType: undefined as number | undefined, result: '',
@@ -60,10 +62,11 @@ function snapshotJson(snapshot: unknown) {
 }
 async function load() {
   try {
-    const [appPage, auditPage] = await Promise.all([listApplications(), listAuditLogs(query)])
+    const [appPage, auditPage, settings] = await Promise.all([listApplications(), listAuditLogs(query), getAuditLoggingSettings()])
     apps.value = appPage.records
     rows.value = auditPage.records
     total.value = auditPage.total
+    auditLoggingEnabled.value = settings.enabled
   } catch (reason) {
     notify.apiError(reason, '加载审计日志失败')
   }
@@ -75,6 +78,31 @@ function search() {
   }
   query.page = 1
   void load()
+}
+async function toggleAuditLogging() {
+  if (auditLoggingPending.value) return false
+
+  const nextEnabled = !auditLoggingEnabled.value
+  auditLoggingPending.value = true
+  try {
+    const settings = await updateAuditLoggingSettings(nextEnabled)
+    auditLoggingEnabled.value = settings.enabled
+    if (settings.enabled !== nextEnabled) {
+      notify.error('审计日志状态更新未生效，请刷新页面后重试')
+      return false
+    }
+    if (settings.enabled) {
+      notify.success('审计日志已开启，新操作将继续记录')
+    } else {
+      notify.error('审计日志已关闭，后续新操作将不再记录')
+    }
+    return true
+  } catch (reason) {
+    notify.apiError(reason, '更新审计日志开关失败')
+    return false
+  } finally {
+    auditLoggingPending.value = false
+  }
 }
 function resetFilters() {
   Object.assign(query, {
@@ -100,7 +128,22 @@ onMounted(load)
         <el-input v-model="query.requestIp" clearable maxlength="15" placeholder="请求IP地址" @input="sanitizeIpv4Input" />
         <el-select v-model="query.requestMethod" clearable placeholder="请求方法"><el-option v-for="method in requestMethodOptions" :key="method" :label="method" :value="method" /></el-select>
         <el-date-picker v-model="query.date" class="audit-date-range" type="datetimerange" format="YYYY-MM-DD" start-placeholder="开始时间" end-placeholder="结束时间" />
-        <div class="filter-actions"><el-button :icon="RefreshLeft" @click="resetFilters">重置</el-button><el-button type="primary" :icon="Search" @click="search">查询</el-button></div>
+        <div class="filter-actions">
+          <el-button :icon="RefreshLeft" @click="resetFilters">重置</el-button>
+          <el-button type="primary" :icon="Search" @click="search">查询</el-button>
+          <el-button
+            class="audit-log-toggle"
+            :type="auditLoggingEnabled ? 'danger' : 'primary'"
+            :icon="SwitchButton"
+            :loading="auditLoggingPending"
+            role="switch"
+            :aria-checked="auditLoggingEnabled"
+            :aria-label="auditLoggingEnabled ? '关闭审计日志记录' : '开启审计日志记录'"
+            @click="toggleAuditLogging"
+          >
+            {{ auditLoggingEnabled ? '关闭日志' : '开启日志' }}
+          </el-button>
+        </div>
       </div>
     </section>
 
@@ -152,6 +195,6 @@ onMounted(load)
 </template>
 
 <style scoped>
-.content{padding:24px}.filters{padding:14px;margin-bottom:16px}.main-filter{display:flex;flex-wrap:wrap;align-items:center;gap:10px}.main-filter :deep(.el-input),.main-filter :deep(.el-select){width:160px}.main-filter :deep(.audit-date-range){flex:0 0 300px;width:300px!important;min-width:300px;max-width:300px}.filter-actions{display:flex;gap:10px}.audit-table{width:100%}.copyable-value{display:inline-flex;align-items:center;justify-content:center;gap:2px;white-space:nowrap}.copyable-value .mono{white-space:nowrap}.pagination{display:flex;justify-content:flex-end;padding:14px 0 0}.record-head{display:flex;justify-content:space-between;gap:12px}.detail-head{margin-bottom:16px}.detail-head h2{display:inline;margin:0 0 0 10px;font-size:18px}.error-message{color:var(--danger)}.diff{display:grid;grid-template-columns:1fr 1fr;gap:12px}.diff section{border:1px solid var(--border);border-radius:5px;overflow:hidden}.diff header{padding:8px 10px;background:#f8fafc;border-bottom:1px solid var(--border)}.diff pre{margin:0;padding:12px;min-height:120px;overflow:auto;background:#fff;font-size:12px;white-space:pre-wrap;word-break:break-word}
+.content{padding:24px}.filters{padding:14px;margin-bottom:16px}.main-filter{display:flex;flex-wrap:wrap;align-items:center;gap:10px}.main-filter :deep(.el-input),.main-filter :deep(.el-select){width:160px}.main-filter :deep(.audit-date-range){flex:0 0 300px;width:300px!important;min-width:300px;max-width:300px}.filter-actions{display:flex;align-items:center;gap:10px}.audit-table{width:100%}.audit-table :deep(.copyable-value){display:inline-flex;flex:0 0 auto;align-items:center;justify-content:center;flex-wrap:nowrap;gap:2px;white-space:nowrap}.audit-table :deep(.copyable-value .mono),.audit-table :deep(.copyable-value .el-button){flex:0 0 auto;white-space:nowrap}.pagination{display:flex;justify-content:flex-end;padding:14px 0 0}.record-head{display:flex;justify-content:space-between;gap:12px}.detail-head{margin-bottom:16px}.detail-head h2{display:inline;margin:0 0 0 10px;font-size:18px}.error-message{color:var(--danger)}.diff{display:grid;grid-template-columns:1fr 1fr;gap:12px}.diff section{border:1px solid var(--border);border-radius:5px;overflow:hidden}.diff header{padding:8px 10px;background:#f8fafc;border-bottom:1px solid var(--border)}.diff pre{margin:0;padding:12px;min-height:120px;overflow:auto;background:#fff;font-size:12px;white-space:pre-wrap;word-break:break-word}
 @media(max-width:767px){.content{padding:14px}.main-filter{display:grid;grid-template-columns:1fr}.main-filter :deep(.el-input),.main-filter :deep(.el-select),.main-filter :deep(.audit-date-range){width:100%!important}.filter-actions{display:grid;grid-template-columns:1fr 1fr}.desktop-table{display:none}.diff{grid-template-columns:1fr}}
 </style>

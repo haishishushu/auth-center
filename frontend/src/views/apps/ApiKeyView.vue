@@ -13,6 +13,7 @@ import {
 import { ElMessageBox } from "element-plus";
 import { notify } from "../../utils/notify";
 import { createDeleteConfirmMessage, deleteConfirmOptions } from "../../utils/delete-confirm";
+import { confirmBatchDelete } from "../../utils/batch-delete";
 import { createApiKey, deleteApiKey, getApiKey, listApiKeys, updateApiKey, updateApiKeyStatus } from "../../api/admin";
 import type { ApiKeyRecord } from "../../types/models";
 import { copyText } from "../../utils/clipboard";
@@ -23,6 +24,8 @@ const route = useRoute();
 const appId = computed(() => String(route.params.appId));
 const loadGuard = createLatestRequestGuard();
 const rows = ref<ApiKeyRecord[]>([]);
+const selectedApiKeys = ref<ApiKeyRecord[]>([]);
+const batchDeleting = ref(false);
 const total = ref(0);
 const query = reactive({ page: 1, size: 10, name: "", status: "" as ApiKeyRecord["status"] | "" });
 const drawer = ref(false);
@@ -60,6 +63,7 @@ async function load() {
   const page = await listApiKeys(requestedAppId, query);
   if (!loadGuard.isCurrent(ticket)) return;
   rows.value = page.records;
+  selectedApiKeys.value = [];
   total.value = page.total;
 }
 function search() {
@@ -147,6 +151,43 @@ async function closeSecret() {
   secret.value = "";
   created.value = null;
 }
+function handleApiKeySelectionChange(selection: ApiKeyRecord[]) {
+  selectedApiKeys.value = selection;
+}
+
+function isApiKeySelected(row: ApiKeyRecord) {
+  return selectedApiKeys.value.some((item) => item.id === row.id);
+}
+
+function toggleMobileApiKeySelection(row: ApiKeyRecord, checked: boolean) {
+  selectedApiKeys.value = checked
+    ? [...selectedApiKeys.value.filter((item) => item.id !== row.id), row]
+    : selectedApiKeys.value.filter((item) => item.id !== row.id);
+}
+
+async function removeSelectedApiKeys() {
+  if (!selectedApiKeys.value.length || batchDeleting.value) return;
+  const targets = [...selectedApiKeys.value];
+  batchDeleting.value = true;
+  try {
+    const result = await confirmBatchDelete({
+      items: targets,
+      title: "批量删除 API Key",
+      detail: `请输入“DELETE”确认删除已选择的 ${targets.length} 个 API Key。`,
+      impact: "删除成功的 API Key 将立即失效，调用方会被拒绝访问。",
+      confirmationText: "DELETE",
+      remove: (item) => deleteApiKey(appId.value, item.id),
+    });
+    if (!result) return;
+    await load();
+    if (!result.failureCount) notify.success(`已删除 ${result.successCount} 个 API Key`);
+    else if (result.successCount) notify.warning(`已删除 ${result.successCount} 个 API Key，${result.failureCount} 个删除失败`);
+    else notify.error("所选 API Key 均删除失败，请稍后重试");
+  } finally {
+    batchDeleting.value = false;
+  }
+}
+
 async function remove(row: ApiKeyRecord) {
   try {
     await ElMessageBox.prompt(
@@ -213,9 +254,12 @@ watch(appId, () => {
         <h2>API Key</h2>
         <p>管理业务系统接入认证中心的服务凭证</p>
       </div>
-      <el-button type="primary" :icon="Plus" @click="openCreate"
-        >创建 API Key</el-button
-      >
+      <div class="page-actions">
+        <el-button type="danger" plain :icon="Delete" :disabled="!selectedApiKeys.length" :loading="batchDeleting" @click="removeSelectedApiKeys">
+          批量删除<span v-if="selectedApiKeys.length">（{{ selectedApiKeys.length }}）</span>
+        </el-button>
+        <el-button type="primary" :icon="Plus" @click="openCreate">创建 API Key</el-button>
+      </div>
     </div>
     <div class="content">
       <section class="filter page-section">
@@ -229,7 +273,8 @@ watch(appId, () => {
         ><span /><el-button type="primary" @click="search">查询</el-button>
       </section>
       <section class="page-section desktop-table">
-        <el-table :data="rows">
+        <el-table :data="rows" row-key="id" @selection-change="handleApiKeySelectionChange">
+          <el-table-column type="selection" width="48" fixed="left" />
           <el-table-column prop="name" label="名称" min-width="160" />
           <el-table-column label="API Key" min-width="180">
             <template #default="{ row }">
@@ -284,8 +329,15 @@ watch(appId, () => {
       <div class="mobile-records">
         <article v-for="row in rows" :key="row.id" class="mobile-record">
           <div class="record-head">
-            <strong>{{ row.name }}</strong
-            ><StatusTag :status="row.status" />
+            <strong>{{ row.name }}</strong>
+            <div class="record-status">
+              <el-checkbox
+                :model-value="isApiKeySelected(row)"
+                :aria-label="`选择 API Key ${row.name}`"
+                @change="toggleMobileApiKeySelection(row, Boolean($event))"
+              />
+              <StatusTag :status="row.status" />
+            </div>
           </div>
           <p class="mono">{{ row.keyHint }}</p>
           <div>
@@ -432,6 +484,16 @@ watch(appId, () => {
   margin-top: 3px;
   color: var(--text-secondary);
   font-size: 12px;
+}
+.page-actions,
+.record-status {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.page-actions {
+  flex-wrap: wrap;
+  justify-content: flex-end;
 }
 .content {
   padding: 24px;

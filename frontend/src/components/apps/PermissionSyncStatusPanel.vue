@@ -25,6 +25,7 @@ const statusText = computed(() => permissionSyncStatusText(props.sync))
         <p>目录由第三方服务或 CI/CD 主动上传，中台不会轮询第三方服务。</p>
       </div>
       <el-button
+        type="success"
         :icon="RefreshRight"
         :loading="loading"
         :disabled="!hasSnapshot"
@@ -72,14 +73,14 @@ const statusText = computed(() => permissionSyncStatusText(props.sync))
 </template>
 
 <style scoped>
-.sync-panel { padding: 22px; border-left: 3px solid var(--success); }
+.sync-panel { padding: 20px; border-left: 3px solid var(--success); }
 .sync-panel.is-failed { border-left-color: var(--danger); }
 .sync-panel.is-never { border-left-color: var(--warning); }
 .panel-heading { display: flex; justify-content: space-between; gap: 20px; align-items: flex-start; }
 .title-line { display: flex; align-items: center; gap: 10px; }
 h2 { margin: 0; font-size: 16px; }
 .panel-heading p { margin: 7px 0 0; color: var(--text-secondary); font-size: 13px; }
-.details { margin-top: 16px; }
+.details { margin-top: 14px; }
 .hash { cursor: help; }
 @media (max-width: 700px) {
   .panel-heading { flex-direction: column; }

@@ -18,6 +18,7 @@ import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.baomidou.mybatisplus.extension.toolkit.Db;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 import io.github.haishishushu.authcenter.business.audit.service.AuditEventRecorder;
@@ -70,12 +71,63 @@ public class PermissionCatalogSyncService {
         if (state == null || state.getCatalogPayload() == null || state.getServiceVersion() == null) {
             throw new BusinessException(40901, "尚无可重新处理的权限目录", HttpStatus.CONFLICT);
         }
+        List<CatalogItem> items = readSnapshotItems(appId, state);
+        return synchronize(appId, state.getServiceVersion(), items, true);
+    }
+
+    /**
+     * 读取最近成功快照。早期演示数据保存的是 demo-seed 占位对象，
+     * 这类数据可从当前有效的目录托管权限安全恢复，并在本次重处理后写回标准数组快照。
+     */
+    private List<CatalogItem> readSnapshotItems(long appId, SysPermissionCatalogSync state) {
         try {
-            List<CatalogItem> items = objectMapper.readValue(state.getCatalogPayload(), CATALOG_TYPE);
-            return synchronize(appId, state.getServiceVersion(), items, true);
-        } catch (JsonProcessingException exception) {
-            throw new IllegalStateException("已保存的权限目录快照无法解析", exception);
+            JsonNode payload = objectMapper.readTree(state.getCatalogPayload());
+            if (payload != null && payload.isArray()) {
+                return objectMapper.convertValue(payload, CATALOG_TYPE);
+            }
+            if (isLegacyDemoSnapshot(payload)) {
+                return rebuildLegacyDemoSnapshot(appId, state);
+            }
+        } catch (JsonProcessingException | IllegalArgumentException exception) {
+            throw invalidSnapshot(exception);
         }
+        throw invalidSnapshot(null);
+    }
+
+    private boolean isLegacyDemoSnapshot(JsonNode payload) {
+        return payload != null && payload.isObject()
+                && "demo-seed".equals(payload.path("source").asText());
+    }
+
+    private List<CatalogItem> rebuildLegacyDemoSnapshot(long appId, SysPermissionCatalogSync state) {
+        List<CatalogItem> items = permissionMapper.selectList(
+                        Wrappers.<SysPermission>lambdaQuery()
+                                .eq(SysPermission::getAppId, appId)
+                                .eq(SysPermission::getCatalogManaged, CATALOG_MANAGED)
+                                .eq(SysPermission::getCatalogState, CATALOG_ACTIVE)
+                                .orderByAsc(SysPermission::getPermissionCode))
+                .stream()
+                .map(permission -> new CatalogItem(
+                        permission.getPermissionCode(),
+                        permission.getPermissionName(),
+                        permission.getModule(),
+                        permission.getDescription()))
+                .toList();
+        if (items.isEmpty() || items.size() != valueOrZero(state.getPermissionCount())) {
+            throw invalidSnapshot(null);
+        }
+        return items;
+    }
+
+    private BusinessException invalidSnapshot(Exception cause) {
+        BusinessException exception = new BusinessException(
+                40903,
+                "最近成功快照格式无效，请由业务服务重新上传权限目录",
+                HttpStatus.CONFLICT);
+        if (cause != null) {
+            exception.initCause(cause);
+        }
+        return exception;
     }
 
     /** 查询单个应用的同步状态；从未同步时返回 NEVER。 */

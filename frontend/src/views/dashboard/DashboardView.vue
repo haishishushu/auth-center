@@ -175,7 +175,14 @@ watch(
         <article v-for="item in risks" :key="item.label" class="risk-card page-section">
           <i class="risk-dot" :class="item.level" />
           <span>{{ item.label }}</span>
-          <strong :class="{ 'application-name': item.compactValue }">{{ item.value }}</strong>
+          <el-tooltip
+            :content="String(item.value)"
+            :disabled="!item.compactValue"
+            placement="top"
+            :show-after="200"
+          >
+            <strong :class="{ 'application-name': item.compactValue }">{{ item.value }}</strong>
+          </el-tooltip>
           <small>{{ item.detail }}</small>
         </article>
       </section>

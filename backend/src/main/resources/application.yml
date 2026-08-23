@@ -1,9 +1,16 @@
 # Spring Boot 框架通用配置。
 spring:
+  # 启动标识在 Spring 初始化早期直接输出，先于普通启动日志。
+  main:
+    banner-mode: console
   # 应用标识配置，用于日志、指标和后续服务识别。
   application:
     # 后端服务名称，保持与 Maven artifactId 一致。
     name: auth-center-service
+  output:
+    ansi:
+      # 启动摘要在支持 ANSI 的控制台中始终以绿色显示。
+      enabled: always
   # Spring Boot 自动配置排除项。
   autoconfigure:
     # 第一阶段尚未接入正式用户认证，禁止自动生成临时用户和启动密码。
@@ -32,11 +39,13 @@ spring:
       maximum-pool-size: 10
       minimum-idle: 2
       pool-name: auth-center-hikari
-  # 启动时执行 db/migration/schema.sql：数据库及表已存在时由 IF NOT EXISTS 自动跳过。
+  # 启动时依次执行建表脚本与演示数据标记脚本：建表可重复执行，测试后缀更新保持幂等。
   sql:
     init:
       mode: always
-      schema-locations: classpath:db/migration/schema.sql
+      schema-locations:
+        - classpath:db/migration/schema.sql
+        - classpath:db/migration/mark-demo-data-as-test.sql
   # Redis 配置：auth-center 独占实例，只保存可重建临时状态。
   data:
     redis:
@@ -159,7 +168,7 @@ auth-center:
       - http://127.0.0.1:5173
       - http://127.0.0.1:5174
     # 是否启用登录图形验证码；关闭后登录接口不再校验验证码。
-    captcha-enabled: false
+    captcha-enabled: true
     # 图形验证码有效期，验证码答案仅存 Redis，过期后不可使用。
     captcha-ttl: 30s
     # CSRF Token 有效期。

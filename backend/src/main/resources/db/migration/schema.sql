@@ -307,3 +307,7 @@ CREATE TABLE IF NOT EXISTS sys_system_config (
     PRIMARY KEY (id),
     CONSTRAINT uk_sys_system_config_key UNIQUE (config_key)
 ) COMMENT '系统配置表' COLLATE = utf8mb4_0900_as_cs;
+
+-- 审计记录开关：默认开启；INSERT IGNORE 确保重启与重复执行时不覆盖管理员选择。
+INSERT IGNORE INTO sys_system_config (config_key, config_value, version)
+VALUES ('AUDIT_LOGGING_ENABLED', 'true', 1);

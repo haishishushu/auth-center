@@ -14,3 +14,8 @@
 # JetBrains IDE 本地项目配置
 # IDEA 和 PyCharm 生成的个人工作区文件不需要提交。
 **/.idea/
+# 本地测试代码
+# 测试目录仅保留在开发机，不提交到 Git 仓库。
+/backend/src/test/
+/frontend/tests/
+/auth-center-spring-boot/src/test/

@@ -10,6 +10,7 @@ export interface Role { id: string; appId: string; name: string; code: string; d
 export interface Permission { id: string; appId: string; name: string; code: string; module: string; description: string; catalogManaged?: boolean; catalogState?: 'ACTIVE' | 'PENDING_REMOVAL'; createdAt: string; updatedAt: string }
 export interface ApiKeyRecord { id: string; appId: string; name: string; keyHint: string; scopes: string[]; status: ApiKeyStatus; lastUsedAt?: string; createdAt: string; updatedAt: string }
 export interface AuditLog { id: string; eventId: string; traceId: string; appId: string; eventType: number; actorType: 'USER' | 'SYSTEM' | 'APPLICATION'; actorName: string; targetType: number; targetId: string; result: 'SUCCESS' | 'FAILURE' | 'DENIED'; method: string; path: string; requestIp?: string; errorCode?: string; errorMessage?: string; before?: unknown; after?: unknown; operationTime: string }
+export interface AuditLoggingSettings { enabled: boolean }
 export interface DashboardTrendMetric { bucket: string; appId: string; appName: string; count: number }
 export interface DashboardApplicationMetric { appId: string; appName: string; count: number }
 export interface DashboardSummary { applicationTotal: number; enabledApplicationTotal: number; disabledApplicationTotal: number; apiKeyTotal: number; disabledApiKeyTotal: number; auditTotal: number; failureAuditTotal: number; loginFailureTotal: number; trend: DashboardTrendMetric[]; ranking: DashboardApplicationMetric[] }
