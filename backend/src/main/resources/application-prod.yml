@@ -1,0 +1,41 @@
+# 生产环境专属配置：以 --spring.profiles.active=prod 激活，
+# 在基础 application.yml 之上覆盖，只关闭/收紧对外暴露面。
+
+spring:
+  # 生产依赖由部署平台管理，禁止应用进程自动操作 Docker Compose。
+  docker:
+    compose:
+      enabled: false
+  datasource:
+    url: ${AUTH_CENTER_DB_URL}
+    username: ${AUTH_CENTER_DB_USERNAME}
+    password: ${AUTH_CENTER_DB_PASSWORD}
+  data:
+    redis:
+      host: ${AUTH_CENTER_REDIS_HOST}
+      port: ${AUTH_CENTER_REDIS_PORT:6379}
+      password: ${AUTH_CENTER_REDIS_PASSWORD}
+
+# Springdoc OpenAPI 文档配置。
+springdoc:
+  # 生产环境关闭 OpenAPI JSON 端点，避免接口契约对外暴露。
+  api-docs:
+    enabled: false
+  # 生产环境关闭 Swagger UI 调试页面。
+  swagger-ui:
+    enabled: false
+
+# Knife4j 接口文档配置。
+knife4j:
+  # 开启生产屏蔽后，Knife4j 全部文档资源一律拒绝访问。
+  production: true
+
+# 鉴权中台自有配置（生产覆盖项）。
+auth-center:
+  bff:
+    # 生产经 HTTPS 反向代理对外提供服务，会话 Cookie 必须携带 Secure 标记。
+    cookie-secure: true
+    # 生产环境启用登录图形验证码，提升管理端账号安全。
+    captcha-enabled: true
+    # 逗号分隔的正式 HTTPS 管理端来源；未配置时生产启动会失败，避免回落到本地来源。
+    allowed-origins: ${AUTH_CENTER_ALLOWED_ORIGINS}

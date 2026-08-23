@@ -1,0 +1,41 @@
+name: auth-center
+
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: auth-center-mysql
+    environment:
+      MYSQL_ROOT_PASSWORD: "123456"
+      MYSQL_DATABASE: auth_center
+    ports:
+      - "127.0.0.1:3307:3306"
+    volumes:
+      - auth-center-mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-p123456"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 20s
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    container_name: auth-center-redis
+    # Redis 使用 requirepass，交由 application.yml 提供完整连接信息，避免自动连接遗漏密码。
+    labels:
+      org.springframework.boot.ignore: true
+    # 本地开发密码与 MySQL 保持同等强度；生产部署时应外置强密码。
+    command: ["redis-server", "--requirepass", "123456"]
+    ports:
+      - "127.0.0.1:6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "123456", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 5s
+    restart: unless-stopped
+
+volumes:
+  auth-center-mysql-data:

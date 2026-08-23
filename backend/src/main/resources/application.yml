@@ -1,0 +1,182 @@
+# Spring Boot 框架通用配置。
+spring:
+  # 应用标识配置，用于日志、指标和后续服务识别。
+  application:
+    # 后端服务名称，保持与 Maven artifactId 一致。
+    name: auth-center-service
+  # Spring Boot 自动配置排除项。
+  autoconfigure:
+    # 第一阶段尚未接入正式用户认证，禁止自动生成临时用户和启动密码。
+    exclude:
+      # 用户认证阶段实现正式 UserDetailsService 后，再移除此排除项。
+      - org.springframework.boot.autoconfigure.security.servlet.UserDetailsServiceAutoConfiguration
+  # Spring 应用生命周期配置。
+  lifecycle:
+    # 优雅停机时等待正在处理请求完成的最长时间。
+    timeout-per-shutdown-phase: 20s
+  # 启动时自动拉起根目录 Docker Compose 中的 MySQL 与 Redis。
+  docker:
+    compose:
+      enabled: true
+      # IDEA 与 Maven 默认在 backend 目录启动，Compose 文件位于仓库根目录。
+      file: ../docker-compose.yml
+      # 后端停止时保留依赖容器运行，方便 Docker Desktop 一键管理。
+      lifecycle-management: start-only
+  # 数据源配置。
+  datasource:
+    url: jdbc:mysql://127.0.0.1:3307/auth_center?createDatabaseIfNotExist=true&useUnicode=true&characterEncoding=utf8&connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true
+    username: root
+    password: "123456"
+    hikari:
+      # 连接池规模按单机单实例基线设置，后续依据压测调整。
+      maximum-pool-size: 10
+      minimum-idle: 2
+      pool-name: auth-center-hikari
+  # 启动时执行 db/migration/schema.sql：数据库及表已存在时由 IF NOT EXISTS 自动跳过。
+  sql:
+    init:
+      mode: always
+      schema-locations: classpath:db/migration/schema.sql
+  # Redis 配置：auth-center 独占实例，只保存可重建临时状态。
+  data:
+    redis:
+      host: 127.0.0.1
+      port: 6379
+      # 与 docker-compose.yml 中 redis-server --requirepass 保持一致。
+      password: "123456"
+      # 命令超时控制故障时的快速失败，避免权限热路径长时间挂起。
+      timeout: 2s
+      connect-timeout: 2s
+      lettuce:
+        pool:
+          max-active: 16
+          max-idle: 8
+          min-idle: 2
+          # 借出等待时间受限，连接池耗尽时快速失败而不是无限排队。
+          max-wait: 500ms
+
+# MyBatis-Plus 持久化配置。
+mybatis-plus:
+  # Mapper XML 统一放在 resources/mapper。
+  mapper-locations: classpath*:mapper/**/*.xml
+  configuration:
+    # SQL 日志由日志级别控制，默认关闭。
+    log-impl: org.apache.ibatis.logging.slf4j.Slf4jImpl
+    map-underscore-to-camel-case: true
+    # 状态枚举统一按 CodedStatus 数字码转换，集中在此注册。
+    default-enum-type-handler: io.github.haishishushu.authcenter.business.support.mybatis.CodedEnumTypeHandler
+  global-config:
+    banner: false
+    db-config:
+      # 主键默认策略：自增主键由实体注解覆盖为 AUTO，二进制主键为 INPUT。
+      id-type: assign_id
+
+# 内嵌 Web 服务器配置。
+server:
+  port: 8080
+  # 收到停止信号后执行优雅停机，不立即中断正在处理的请求。
+  shutdown: graceful
+  # Spring Boot 默认错误端点的信息暴露策略。
+  error:
+    # 错误响应不暴露参数绑定的内部详情。
+    include-binding-errors: never
+    # 错误响应不直接暴露异常消息。
+    include-message: never
+    # 错误响应在任何环境都不返回异常堆栈。
+    include-stacktrace: never
+
+# Actuator 运维与健康检查配置。
+management:
+  # Actuator 端点暴露配置。
+  endpoints:
+    # 通过 HTTP 提供的 Actuator 端点配置。
+    web:
+      # 控制允许通过 HTTP 暴露的端点集合。
+      exposure:
+        # 第一阶段只暴露 health，其他端点默认不开放。
+        include: health
+  # 单个 Actuator 端点的行为配置。
+  endpoint:
+    # 健康检查端点配置。
+    health:
+      # Kubernetes 风格的存活与就绪探针配置，单机部署同样可使用。
+      probes:
+        # 启用 /actuator/health/liveness 和 /actuator/health/readiness。
+        enabled: true
+      # 健康响应不向调用方公开组件和依赖的详细状态。
+      show-details: never
+
+  # 鉴权中台自有配置；密钥通过受限文件读取。
+auth-center:
+  # 启动时依赖检测配置。
+  startup-check:
+    # 默认开启：MySQL/Redis 不可用时直接失败，并输出中文诊断日志。
+    enabled: true
+  # 受限 Secret 文件路径。相对路径会由程序统一定位到 backend/data，避免启动目录差异。
+  secrets:
+    # 保留管理 API Key 明文文件，仅 BFF 服务端读取。
+    admin-api-key-file: ./data/secrets/admin-api-key
+    # JWT RSA 密钥目录，可并存多个 kid 支持轮换。
+    jwt-key-dir: ./data/secrets/jwt
+    # 私钥 PKCS#8 加密口令文件，与私钥分开保存。
+    jwt-key-password-file: ./data/secrets/jwt-key-password
+    # PII（邮箱）AES-256-GCM 版本化密钥环文件。
+    pii-keyring-file: ./data/secrets/pii-keyring
+    # 图形验证码 HMAC-SHA-256 密钥文件，首次使用自动生成。
+    captcha-hmac-key-file: ./data/secrets/captcha-hmac-key
+  # JWT 签发参数，与 PRD 固定值保持一致。
+  jwt:
+    issuer: auth-center
+    # RS256 最小密钥长度。
+    rsa-key-size: 3072
+    access-token-ttl: 2h
+    refresh-token-ttl: 7d
+    # 会话绝对有效期固定 7 天，刷新不得延长。
+    session-absolute-ttl: 7d
+    # 允许的时钟偏差固定 60 秒。
+    clock-skew: 60s
+  # API Key 三级鉴权缓存参数。
+  api-key:
+    # L1 进程内正向缓存 TTL 上限。
+    l1-ttl: 3s
+    # L1 最大条目数，防止本地缓存无限增长。
+    l1-max-entries: 10000
+    # L2 Redis 正向缓存基础 TTL，带正负 10% 随机抖动。
+    l2-ttl: 5m
+    # 不存在 Key 的负缓存 TTL。
+    negative-ttl: 10s
+    # 禁用/物理删除拒绝墓碑 TTL。
+    tombstone-ttl: 24h
+  # 管理前端 BFF 会话参数；生产经 Nginx /api 反代并启用 Secure。
+  bff:
+    # Cookie Path 前缀，与反向代理规则保持一致；直连部署可改为 /。
+    cookie-path-prefix: /api
+    cookie-secure: false
+    # 本地 Vite 开发地址；生产环境应替换为正式管理前端域名。
+    allowed-origins:
+      - http://localhost:5173
+      - http://localhost:5174
+      - http://127.0.0.1:5173
+      - http://127.0.0.1:5174
+    # 是否启用登录图形验证码；关闭后登录接口不再校验验证码。
+    captcha-enabled: false
+    # 图形验证码有效期，验证码答案仅存 Redis，过期后不可使用。
+    captcha-ttl: 30s
+    # CSRF Token 有效期。
+    csrf-ttl: 2h
+
+# Springdoc OpenAPI 文档配置。
+springdoc:
+  # OpenAPI JSON 默认开启，供 Knife4j 文档页面读取接口契约。
+  api-docs:
+    enabled: true
+  swagger-ui:
+    enabled: true
+
+# Knife4j 接口文档配置。
+knife4j:
+  # Knife4j 4.5.0 的增强定制器与 Springdoc 2.8.x 二进制不兼容；
+  # 关闭增强后仍保留 doc.html UI，由 Springdoc 提供标准 OpenAPI JSON。
+  enable: false
+  setting:
+    language: zh_cn

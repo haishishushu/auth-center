@@ -1,0 +1,16 @@
+# Java / Maven 打包产物
+# Maven 编译、测试和打包生成的目录，可以通过 mvn 命令重新生成。
+**/target/
+
+# Node.js 依赖目录
+# npm install 安装的依赖可通过 package-lock.json 重新生成。
+**/node_modules/
+
+# Vue / Vite 打包产物
+# 前端执行 npm run build 后生成的发布目录，可以重新构建生成。
+**/dist/
+**/dist-ssr/
+
+# JetBrains IDE 本地项目配置
+# IDEA 和 PyCharm 生成的个人工作区文件不需要提交。
+**/.idea/
