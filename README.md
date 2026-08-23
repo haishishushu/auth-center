@@ -2,7 +2,9 @@
 
 ## 这个项目是干嘛的
 
-Auth Center 是一个统一的认证与权限管理平台，适合为多个第三方业务服务集中提供登录认证和权限校验能力。
+当多个项目各自实现登录、用户、角色和权限时，通常会重复造轮子，规则不一致且维护成本很高。Auth Center 将这些能力集中为一个统一的认证与权限管理平台，让多个业务项目复用同一套鉴权能力。
+
+> **解决重复造轮子：** 业务项目不再分别开发认证鉴权模块，只需接入 Auth Center，即可统一完成登录认证、角色权限校验和应用级隔离。
 
 > **支持多服务、跨语言接入：** 不论业务服务使用 Java、Python、Node.js、Go 或其他能够发起 HTTP 请求的语言，都可以调用 Auth Center 完成登录认证和权限校验。
 
@@ -78,6 +80,8 @@ public void delete(@PathVariable Long id) {
 public List<Product> products() {
 }
 ```
+
+> 未写 `@AccessControl` 的接口默认不会被 Starter 拦截，等同于公共接口。对于明确需要匿名访问的接口，建议显式写 `@AccessControl(mode = AccessMode.PUBLIC)`，便于阅读和审查。
 
 ## 管理台登录账号
 
