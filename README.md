@@ -11,6 +11,43 @@ Auth Center 是一个面向多个业务应用的 RBAC 认证与鉴权中台。�
 
 第六至第八阶段将依次交付 BFF 会话（验证码、CSRF、个人 MFA 设置）、Vue 3 管理前端和单机部署运维方案。
 
+## 项目简介
+
+鉴权中台服务（Auth Center）是面向多个业务应用的统一认证、授权与权限管理平台。管理员通过 Vue 3 管理台维护应用、用户、角色、权限、API Key 与审计日志；业务系统则可以通过远程权限校验接口，或引入本仓库提供的 Spring Boot Starter，接入统一鉴权能力。
+
+## 总体架构
+
+```mermaid
+flowchart LR
+    Admin[管理员浏览器] --> Frontend[Vue 3 管理台<br/>frontend :5173]
+    Frontend --> Backend[鉴权中台服务<br/>Spring Boot :8080]
+    Backend --> MySQL[(MySQL<br/>3307 / auth_center)]
+    Backend --> Redis[(Redis<br/>6379)]
+    Business[业务 Spring Boot 服务] --> Starter[auth-center-spring-boot Starter]
+    Starter --> Backend
+```
+
+管理台通过后端 BFF 会话访问中台管理接口；中台将用户、应用、角色、权限、会话和审计数据持久化到 MySQL，并使用 Redis 保存验证码、限流和会话缓存等短期数据。业务服务通过 Starter 调用中台进行远程鉴权；当中台不可用时，受保护接口会拒绝访问，避免故障时越权放行。
+
+## 模块说明
+
+| 路径 | 职责 |
+| --- | --- |
+| `frontend/` | Vue 3 管理前端，提供应用、用户、角色、权限、API Key、审计与个人中心等管理页面。 |
+| `backend/` | Spring Boot 鉴权中台核心服务，包含认证授权、RBAC、BFF、审计、数据库初始化与开放接口。 |
+| `auth-center-spring-boot/` | 提供给其他 Spring Boot 业务服务使用的远程权限校验 Starter。 |
+| `docker-compose.yml` | 本地开发依赖：MySQL 与 Redis。 |
+| `backend/src/main/resources/db/migration/schema.sql` | 唯一的数据库表结构初始化脚本。 |
+
+## 核心能力
+
+- 多应用隔离的用户、角色、权限与 API Key 管理。
+- RS256 双 Token 认证、刷新令牌轮换、会话撤销与重放处置。
+- 浏览器 BFF 会话、HttpOnly Cookie、验证码、CSRF 防护与 TOTP MFA。
+- API Key 分级准入、业务权限目录同步与远程权限校验。
+- 审计 Outbox 可靠投递、管理台审计查询与关键操作留痕。
+- `auth-center-spring-boot` Starter，支持通过 `@AccessControl` 注解快速保护业务接口。
+
 ## 环境要求
 
 - JDK 21 LTS
@@ -190,12 +227,92 @@ POST /bff/me/mfa/recovery-codes  重置恢复码（旧码全部失效）
 
 生产 Secret 应通过权限受限文件、Docker Secret 或外部 Secret 管理服务提供，不能写入 `application.yml`。
 
-## 文档
+## 业务服务接入：Auth Center Spring Boot Starter
 
-正式项目文档统一存放在 `docs`，请从以下入口查看：
+以下内容与 `auth-center-spring-boot/README.md` 同步；单独使用 Starter 时也可直接阅读该模块文档。
 
-- 文档总入口与维护规则：`docs/README.md`
-- 产品需求：`docs/requirements/rbac-auth-center-prd.md`
-- 分阶段设计、任务和验收：`docs/phases/01-*.md` 至 `docs/phases/08-*.md`
+业务服务通过 Maven 依赖、YAML 配置和 `@AccessControl` 注解接入 Auth Center 的远程权限校验。
 
-每个阶段只保留一份 Markdown，并在开始编码、完成任务和通过验收时同步更新，禁止再创建内容重复的设计稿和实施计划。
+### 安装与依赖
+
+在本模块目录执行：
+
+```powershell
+mvn install
+```
+
+#### Windows 安装到本地 Maven 仓库
+
+在 Windows PowerShell 中进入本模块目录后执行以下命令，即可编译并安装当前
+Starter 到本机 Maven 仓库：
+
+```powershell
+cd C:\Users\ning\Desktop\develop\auth-center\auth-center-spring-boot
+mvn clean install
+```
+
+安装成功后，构件会位于本机仓库的以下目录：
+
+```text
+C:\Users\ning\.m2\repository\io\github\haishishushu\auth-center-spring-boot\0.1.0-SNAPSHOT\
+```
+
+业务服务添加依赖：
+
+```xml
+<dependency>
+    <groupId>io.github.haishishushu</groupId>
+    <artifactId>auth-center-spring-boot</artifactId>
+    <version>0.1.0-SNAPSHOT</version>
+</dependency>
+```
+
+每次修改本模块代码后，都需要再次执行 `mvn clean install`，以更新本地仓库中
+的 `0.1.0-SNAPSHOT` 构件。若业务服务仍使用旧缓存，可在业务服务目录执行：
+
+```powershell
+mvn clean package -U
+```
+
+`-U` 会强制 Maven 检查并更新本地的 SNAPSHOT 依赖。
+
+### 配置
+
+```yaml
+auth-center-service:
+  server-url: http://auth-center:8080
+  api-key: ${AUTH_CENTER_PERMISSION_SYNC_KEY}
+  # 连接/读取超时（默认 2s / 3s），认证中心无响应时受保护接口返回 503
+  connect-timeout: 2s
+  read-timeout: 3s
+```
+
+`api-key` 必须是当前业务应用自己的 Key，不能使用管理应用 Key。生产环境应从环境变量或密钥管理服务注入，禁止写入代码仓库。
+
+如果业务接口使用了具体权限，API Key 需具备 `PERMISSION_CHECK` 范围；仅使用“需要登录”模式时，API Key 需具备 `INTROSPECT` 范围。
+
+### 注解用法
+
+```java
+// 只要求登录
+@AccessControl
+@GetMapping("/orders/mine")
+public List<Order> mine() {
+}
+
+// 要求指定权限
+@AccessControl(permission = "order:delete")
+@DeleteMapping("/orders/{id}")
+public void delete(@PathVariable Long id) {
+}
+
+// 完全公开
+@AccessControl(mode = AccessMode.PUBLIC)
+@GetMapping("/products")
+public List<Product> products() {
+}
+```
+
+注解也可放在 Controller 类上作为默认规则；方法上的注解优先级更高。未标注注解的接口不会被 Starter 改变访问行为。
+
+远程认证中心不可用时，Starter 返回 `503` 并拒绝受保护接口，避免鉴权故障导致越权放行。

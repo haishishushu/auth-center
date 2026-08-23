@@ -10,6 +10,22 @@
 mvn install
 ```
 
+### Windows 安装到本地 Maven 仓库
+
+在 Windows PowerShell 中进入本模块目录后执行以下命令，即可编译并安装当前
+Starter 到本机 Maven 仓库：
+
+```powershell
+cd C:\Users\ning\Desktop\develop\auth-center\auth-center-spring-boot
+mvn clean install
+```
+
+安装成功后，构件会位于本机仓库的以下目录：
+
+```text
+C:\Users\ning\.m2\repository\io\github\haishishushu\auth-center-spring-boot\0.1.0-SNAPSHOT\
+```
+
 业务服务添加依赖：
 
 ```xml
@@ -19,6 +35,15 @@ mvn install
     <version>0.1.0-SNAPSHOT</version>
 </dependency>
 ```
+
+每次修改本模块代码后，都需要再次执行 `mvn clean install`，以更新本地仓库中
+的 `0.1.0-SNAPSHOT` 构件。若业务服务仍使用旧缓存，可在业务服务目录执行：
+
+```powershell
+mvn clean package -U
+```
+
+`-U` 会强制 Maven 检查并更新本地的 SNAPSHOT 依赖。
 
 ## 配置
 
